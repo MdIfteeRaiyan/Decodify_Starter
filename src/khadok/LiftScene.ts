@@ -343,13 +343,11 @@ export class LiftScene extends GameScene {
     if (this.health.remaining === 0) this.gameOver();
     else if (this.state.stage === 3) this.completion();
     else if (this.state.quiz) {
-      if (this.state.quiz.phase === 'boarding' && this.state.stage === 0)
-        this.show(
-          t('chapterFour'),
-          [t('quizLiftWelcome')],
-          [{ label: t('quizBoardTogether'), kind: 'advance', run: () => this.beginQuizRide() }],
-          'dialogue',
-        );
+      if (this.state.quiz.phase === 'boarding' && this.state.stage === 0) {
+        // Step 4: welcome + boarding as one caption; ride begins at once.
+        this.beginQuizRide();
+        this.ui.say(t('quizLiftWelcome') + ' ' + t('quizTanishaBoarding'));
+      }
       else this.beginQuizRide(false);
     } else if (this.state.stage === 2) {
       this.player.body.reset(610, 435);
@@ -539,7 +537,7 @@ export class LiftScene extends GameScene {
     this.close();
     this.save();
     this.ui.say(
-      t(reset ? 'quizTanishaBoarding' : 'quizRideGoal', { count: this.state.quiz.answered }),
+      t('quizRideGoal', { count: this.state.quiz.answered }),
     );
   }
   private updateQuizRide(time: number, delta: number) {
@@ -808,7 +806,7 @@ export class LiftScene extends GameScene {
       this.music.gateChime(q.answered - 1);
       this.save();
       this.objective();
-      this.ui.say(t('quizCorrect'));
+      this.ui.say(t((['quizCorrect', 'quizCorrectTwo', 'quizCorrectThree'] as const)[(q.answered - 1) % 3]));
     } else {
       this.missedSlots.add(slot);
       this.quizFeedback = this.missedSlots.size === 1

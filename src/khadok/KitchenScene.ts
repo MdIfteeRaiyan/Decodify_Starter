@@ -967,7 +967,7 @@ export class KitchenScene extends GameScene {
     this.ui.setExitAction(undefined);
     this.ui.showPanel(
       t('roofTitle'),
-      [t('roofArrival'), t('roofBoundary')],
+      [t('roofBoundary')],
       [
         {
           label: t('partTwoContinue'),
