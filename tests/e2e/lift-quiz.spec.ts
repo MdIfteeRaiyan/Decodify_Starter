@@ -87,7 +87,7 @@ async function enter(page: Page, lang = 'en') {
   await page.getByRole('button', { name: copy.newGame, exact: true }).click();
   await page.getByRole('button', { name: copy.playChapterFour, exact: true }).click();
   // Step 4: welcome caption, ride begins without a boarding panel.
-  await expect(page.locator('.khadok-caption')).toContainText(copy.quizTanishaBoarding);
+  await expect(page.locator('.khadok-caption')).toContainText(copy.quizLiftWelcome);
 }
 const saved = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('khadok.progress.v1')!));

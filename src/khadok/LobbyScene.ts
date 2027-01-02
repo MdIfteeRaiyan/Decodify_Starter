@@ -686,7 +686,7 @@ export class LobbyScene extends GameScene {
       // Step 4: approval is a caption, not a modal; the objective chip
       // already carries the bell instruction (lobbyBell).
       this.closePanel();
-      this.ui.say(t('keeperPaperwork'));
+      this.ui.sayEssential(t('keeperPaperwork'), t('chapterTwo'));
       this.objective();
       return;
     }

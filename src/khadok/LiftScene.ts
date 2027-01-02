@@ -344,9 +344,14 @@ export class LiftScene extends GameScene {
     else if (this.state.stage === 3) this.completion();
     else if (this.state.quiz) {
       if (this.state.quiz.phase === 'boarding' && this.state.stage === 0) {
-        // Step 4: welcome + boarding as one caption; ride begins at once.
-        this.beginQuizRide();
-        this.ui.say(t('quizLiftWelcome') + ' ' + t('quizTanishaBoarding'));
+        // Step 4B: goal stays on the objective chip (+ recap);
+        // welcome then boarding queue as essential captions, each
+        // with full reading time. Ride begins at once.
+        this.beginQuizRide(true, false);
+        this.ui.recordCaption(
+          t('quizRideGoal', { count: this.state.quiz.answered }), t('chapterFour'));
+        this.ui.sayEssential(t('quizLiftWelcome'), t('chapterFour'));
+        this.ui.sayEssential(t('quizTanishaBoarding'), t('chapterFour'));
       }
       else this.beginQuizRide(false);
     } else if (this.state.stage === 2) {
@@ -522,7 +527,7 @@ export class LiftScene extends GameScene {
       this.save();
     }
   }
-  private beginQuizRide(reset = true) {
+  private beginQuizRide(reset = true, announceGoal = true) {
     if (!this.state.quiz) return;
     if (reset) {
       this.state.quiz.phase = 'boarding';
@@ -536,9 +541,10 @@ export class LiftScene extends GameScene {
     this.cameras.main.centerOn(830, 285);
     this.close();
     this.save();
-    this.ui.say(
-      t('quizRideGoal', { count: this.state.quiz.answered }),
-    );
+    if (announceGoal)
+      this.ui.sayEssential(
+        t('quizRideGoal', { count: this.state.quiz.answered }), t('chapterFour'));
+    this.objective();
   }
   private updateQuizRide(time: number, delta: number) {
     const q = this.state.quiz!;
