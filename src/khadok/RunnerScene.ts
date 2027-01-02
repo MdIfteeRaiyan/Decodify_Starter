@@ -1,13 +1,13 @@
-import planeArt from './art/paper-plane-v2.png';
-import ladyV2 from './art/lady-don-actions-v2.png';
-import ladyGiftV2 from './art/lady-don-reference-v2.png';
+import planeArt from './art/paper-plane-v2.webp';
+import ladyV2 from './art/lady-don-actions-v2.webp';
+import ladyGiftV2 from './art/lady-don-reference-v2.webp';
 import { pauseFact } from './pauseFact';
-import coxWalk from './art/cox-pair-v3.png';
-import coxReact from './art/cox-reactions.png';
+import coxWalk from './art/cox-pair-v3.webp';
+import coxReact from './art/cox-reactions.webp';
 import { BeachWalk } from './BeachWalk';
 import { castPortraits } from './castAssets';
-import ring from './art/boli-night.png';
-import boxing from './art/boli-mimo.png';
+import ring from './art/boli-night.webp';
+import boxing from './art/boli-mimo.webp';
 import Phaser from 'phaser';
 import { SCENES } from '@/config/game';
 import { settings } from '@/systems/Settings';
@@ -17,7 +17,9 @@ import { StreetAudio } from './StreetAudio';
 import { campaignMusic } from './CampaignMusic';
 import { settingsView } from './settingsView';
 import { chapterPreferences } from './preferences';
-import { language, t } from './localization';
+import { language, t, th } from './localization';
+import { captionReadingMs } from './textSurface';
+import { hintMode } from './inputHints';
 import { chasePoint, chasePair } from './runnerCamera';
 import { RunnerCinema } from './RunnerCinema';
 import { RunnerStreet } from './RunnerStreet';
@@ -34,15 +36,15 @@ import {
   type RunnerStage,
 } from './runnerState';
 import cats from './art/runner-cats-v3.webp';
-import ladyRun from './art/lady-don-run-v2.png';
+import ladyRun from './art/lady-don-run-v2.webp';
 import catActions from './art/runner-actions-v2.webp';
 import props from './art/runner-props-v1.webp';
 import { chapterOneCast } from './castAssets';
 import tukiSide from './art/tuktuki-v2.webp';
 import children from './art/runner-children-v1.webp';
 import tomtom from './art/runner-tanim-v1.webp';
-import helicopter from './art/kuni-cockpit.png';
-import harbour from './art/chittagong-port.jpg';
+import helicopter from './art/kuni-cockpit.webp';
+import harbour from './art/chittagong-port.webp';
 import { volley, pier } from './runnerFlight';
 import tanisha from './art/tanisha-lift-v2.webp';
 import d0 from './art/runner-roof-v3.webp';
@@ -54,6 +56,8 @@ import n1 from './art/runner-rain-v3.webp';
 import n2 from './art/runner-night-v3.webp';
 import n3 from './art/runner-night-3-v2.webp';
 import './runner.css';
+import { installBackGuard } from './stage';
+import { evictTextures } from './textureEviction';
 const plates = [d0, d1, d2, d3, n0, n1, n2, n3, harbour];
 type Action = 'left' | 'right' | 'jump' | 'duck' | 'echo' | 'pounce' | 'punch' | 'vanish' | 'kick';
 const shortLabels = {
@@ -93,6 +97,7 @@ export class RunnerScene extends Phaser.Scene {
   private pressure!: HTMLProgressElement;
   private actions = new Map<Action, HTMLButtonElement>();
   private modal = false;
+  private settingsOpen = false;
   private failedAssets = false;
   private priorSize = { width: 960, height: 540 };
   private accumulator = 0;
@@ -116,7 +121,6 @@ export class RunnerScene extends Phaser.Scene {
   private readonly directions = new Map<number | string, number>();
   private held = 0;
   private swipe?: { x: number; y: number; id: number };
-  private readonly touchScreen = matchMedia('(any-pointer: coarse)');
   private direction(source: number | string, value: number) {
     if (value) this.directions.set(source, value);
     else this.directions.delete(source);
@@ -128,7 +132,7 @@ export class RunnerScene extends Phaser.Scene {
     this.swipe = undefined;
   }
   private controlLabel(label: string) {
-    return this.touchScreen.matches ? label.split(' · ')[0] : label;
+    return hintMode() === 'touch' ? label.split(' · ')[0] : label;
   }
   private ringLayout(w: number, h: number) {
     // Keep the same footing through the arrival, bout and victory cuts.
@@ -307,7 +311,13 @@ export class RunnerScene extends Phaser.Scene {
     window.addEventListener('pointermove', steer);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
+    const removeBackGuard = installBackGuard(
+      () => this.modal,
+      () => this.pause(),
+    );
     this.events.once('shutdown', () => {
+      removeBackGuard();
+      evictTextures(this, ['runner.', 'boli.', 'cox.', 'cinema.']);
       this.save();
       this.root.remove();
       this.music.destroy();
@@ -344,7 +354,7 @@ export class RunnerScene extends Phaser.Scene {
       return;
     }
     if (!this.model.state.takeoff && !inPursuit(this.model.state.elapsed))
-      this.say(t(this.model.state.stage === 'finale' ? 'runnerFinaleHelp' : 'runnerHelp'));
+      this.say(th(this.model.state.stage === 'finale' ? 'runnerFinaleHelp' : 'runnerHelp'));
     this.paint(0);
     this.save();
   }
@@ -447,9 +457,9 @@ export class RunnerScene extends Phaser.Scene {
       ['vanish', 'vanishAction'],
       ['kick', 'boliKick'],
     ] as const) {
-      const b = this.button(this.controlLabel(t(shortLabels[a])), () => {});
-      b.setAttribute('aria-label', t(label));
-      b.title = t(label);
+      const b = this.button(this.controlLabel(th(shortLabels[a])), () => {});
+      b.setAttribute('aria-label', th(label));
+      b.title = th(label);
       b.dataset.action = a;
       b.onpointerdown = (e) => {
         e.preventDefault();
@@ -482,12 +492,24 @@ export class RunnerScene extends Phaser.Scene {
   }
   private key(e: KeyboardEvent) {
     if (e.repeat) return;
+    // Escape works even from a settings slider/button and returns to the
+    // surface settings were opened from (pause), never straight to gameplay.
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      if (this.settingsOpen) {
+        this.settingsOpen = false;
+        this.modal = false;
+        this.pause();
+      } else if (this.modal && !this.ended) this.resume();
+      else this.pause();
+      return;
+    }
     if (
       (e.target as HTMLElement).matches('input,select,textarea') ||
       ((e.code === 'Space' || e.code === 'Enter') && (e.target as HTMLElement).matches('button'))
     )
       return;
-    if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (e.code === 'KeyP') {
       e.preventDefault();
       if (this.modal && !this.ended) this.resume();
       else this.pause();
@@ -574,7 +596,7 @@ export class RunnerScene extends Phaser.Scene {
       else if (a === 'pounce') this.music.pounce();
       else if (a === 'left' || a === 'right') this.music.foot(false);
       else this.music.interaction(a === 'punch' ? 'stamp' : 'paper');
-      if (this.model.feedback === 'needDuo') this.say(t('runnerNeedDuo'));
+      if (this.model.feedback === 'needDuo') this.say(th('runnerNeedDuo'));
     }
   }
   override update(_time: number, delta: number) {
@@ -765,7 +787,7 @@ export class RunnerScene extends Phaser.Scene {
     this.banterMs = 12000;
     this.save();
     this.say(
-      t(
+      th(
         s.stage === 'chase'
           ? 'runnerHelp'
           : s.stage === 'rescue'
@@ -780,7 +802,7 @@ export class RunnerScene extends Phaser.Scene {
   }
   private say(text: string) {
     this.setText(this.caption, text);
-    this.captionMs = 6500;
+    this.captionMs = captionReadingMs(text, language);
   }
   private setText(node: HTMLElement, text: string) {
     if (node.textContent !== text) node.textContent = text;
@@ -836,7 +858,7 @@ export class RunnerScene extends Phaser.Scene {
             ? 'cinemaHunger'
             : s.clock < 10800
               ? 'cinemaTrouble'
-              : s.clock < 13600
+              : s.clock < 13200
                 ? 'cinemaTogether'
                 : 'cinemaPursuit',
         ),
@@ -1126,7 +1148,7 @@ export class RunnerScene extends Phaser.Scene {
         if (!flight && remaining < 2600 && remaining > 100 && !m.resolved.has(row.id)) {
           const threat = row.lanes.find((hazard) => hazard.lane === s.lane);
           noticeText = threat
-            ? t(this.hazardLabel(threat.kind))
+            ? th(this.hazardLabel(threat.kind))
             : row.bonus
               ? t('runnerDouble')
               : t(routeSection(s.elapsed).key);
@@ -1620,7 +1642,7 @@ export class RunnerScene extends Phaser.Scene {
       const visible = !intro && !won;
       if (b.hidden === visible) b.hidden = !visible;
       if (!visible) continue;
-      const label = t(keys[a]);
+      const label = th(keys[a]);
       const accessible = a === 'left' ? t('runnerLeft') : a === 'right' ? t('runnerRight') : label;
       this.setText(b, this.controlLabel(label));
       if (b.title !== label) b.title = label;
@@ -1828,7 +1850,7 @@ export class RunnerScene extends Phaser.Scene {
     }
     if (this.model.failed) {
       const tip = document.createElement('small');
-      tip.textContent = t(
+      tip.textContent = th(
         this.model.state.stage === 'finale'
           ? 'runnerFinaleHelp'
           : inPursuit(this.model.state.elapsed)
@@ -1840,6 +1862,16 @@ export class RunnerScene extends Phaser.Scene {
     if (content) card.append(content);
     const nav = document.createElement('nav');
     for (const a of actions) nav.append(this.button(a.label, a.run));
+    if (title === t('paused')) {
+      const mute = this.button(t(settings.muted ? 'unmute' : 'mute'), () => {
+        settings.toggleMute();
+        mute.textContent = t(settings.muted ? 'unmute' : 'mute');
+        mute.setAttribute('aria-pressed', String(settings.muted));
+      });
+      mute.className = 'khadok-pause-mute';
+      mute.setAttribute('aria-pressed', String(settings.muted));
+      nav.append(mute);
+    }
     card.append(nav);
     overlay.append(card);
     this.root.append(overlay);
@@ -1908,6 +1940,7 @@ export class RunnerScene extends Phaser.Scene {
     this.held = 0;
     if (this.modal) return;
     this.modal = true;
+    this.root.dataset.paused = 'true';
     input.releaseAll();
     this.accumulator = 0;
     this.save();
@@ -1926,6 +1959,8 @@ export class RunnerScene extends Phaser.Scene {
     );
   }
   private settingsPanel() {
+    this.settingsOpen = true;
+    this.root.dataset.paused = 'true';
     this.refreshLabels();
     this.panel(
       t('settings'),
@@ -1934,6 +1969,7 @@ export class RunnerScene extends Phaser.Scene {
         {
           label: t('backToPause'),
           run: () => {
+            this.settingsOpen = false;
             this.modal = false;
             this.pause();
           },
@@ -1956,9 +1992,9 @@ export class RunnerScene extends Phaser.Scene {
       kick: 'boliKick',
     } as const;
     for (const [action, button] of this.actions) {
-      this.setText(button, this.controlLabel(t(shortLabels[action])));
-      button.setAttribute('aria-label', t(labels[action]));
-      button.title = t(labels[action]);
+      this.setText(button, this.controlLabel(th(shortLabels[action])));
+      button.setAttribute('aria-label', th(labels[action]));
+      button.title = th(labels[action]);
     }
     this.root.querySelector('.runner-controls')?.setAttribute('aria-label', t('movement'));
     const pause = this.root.querySelector<HTMLElement>('.runner-hud>button');
@@ -1976,6 +2012,8 @@ export class RunnerScene extends Phaser.Scene {
   private resume() {
     if (this.ended || this.model.failed || this.failedAssets) return;
     this.modal = false;
+    this.settingsOpen = false;
+    delete this.root.dataset.paused;
     this.root.querySelector('.runner-dialog')?.remove();
     delete this.root.dataset.modal;
     input.releaseAll();

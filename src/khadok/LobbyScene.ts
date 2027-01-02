@@ -11,7 +11,7 @@ import { LOBBY_SCENE, secondChapter } from './campaign';
 import { STAIR_SCENE } from './stairCourse';
 import { ThreeHearts } from './campaignStats';
 import { chapterOneCast as castAssets } from './castAssets';
-import { t, language } from './localization';
+import { t, th, language } from './localization';
 import { khadokProgress } from './progress';
 import { StreetOverlay } from './StreetOverlay';
 import { StreetAudio } from './StreetAudio';
@@ -312,7 +312,7 @@ export class LobbyScene extends GameScene {
     this.ui.root.style.setProperty('--lobby-plate', `url(${chamber})`);
     this.ui.addPounce(() => this.pounce());
     this.ui.addSlidePunch(() => this.slide());
-    if (chapterPreferences().assisted || getDifficulty() === 'relaxed') this.ui.say(t('lobbyHint'));
+    if (chapterPreferences().assisted || getDifficulty() === 'relaxed') this.ui.sayKey('lobbyHint');
     this.ui.updatePounce(khadokProgress.pounce, (this.player as KhadokPlayer).pounce.cooldownMs);
     this.bindControls();
     this.ui.updateLives(this.health.remaining);
@@ -344,6 +344,17 @@ export class LobbyScene extends GameScene {
       this.paused ? 'paused' : this.completed ? 'complete' : this.dialog ? 'dialogue' : 'playing',
     );
     if (this.dialog) return;
+    // Step 6 smart chip target by task phase; unknown = no arrow.
+    this.ui.updateGuidance(
+      { x: this.player.x, y: this.player.y },
+      this.practice ? undefined
+        : !this.paperwork ? { x: 340, y: this.player.y }
+        : !this.opened ? { x: 686, y: this.player.y }
+        : this.carried !== undefined ? { x: parcels[this.carried].shelf, y: this.player.y }
+        : this.sorted.size < parcels.length
+          ? { x: parcels.find((_, i) => !this.sorted.has(i))!.pickup, y: this.player.y }
+          : { x: 2050, y: this.player.y },
+    );
     const previousX = this.player.x;
     const wasPouncing = (this.player as KhadokPlayer).pounce.active;
     const oldCooldown = (this.player as KhadokPlayer).pounce.cooldownMs;
@@ -452,6 +463,7 @@ export class LobbyScene extends GameScene {
         t(ambient === 'keeper' ? 'lobbyAmbient' : 'iftiAmbient'),
         ambient,
         portraits[ambient as 'keeper' | 'ifti'][0],
+        { x: ((ambient === 'keeper' ? 340 : 2050) - this.cameras.main.scrollX) / 960, y: 0.55 },
       );
   }
 
@@ -525,7 +537,7 @@ export class LobbyScene extends GameScene {
       .image(686, floor - 48, texture('bell'))
       .setDisplaySize(43, 43)
       .setDepth(DEPTH.npcs);
-    this.targets.push({ x: 686, label: () => t('lobbyCallBell'), run: () => this.echo() });
+    this.targets.push({ x: 686, label: () => th('lobbyCallBell'), run: () => this.echo() });
     this.barrier = this.add.rectangle(828, floor - 115, 28, 230, 0x71644c, 0);
     this.barrierArt = this.add
       .image(828, floor, texture('grille'))
@@ -683,23 +695,14 @@ export class LobbyScene extends GameScene {
     this.npcs[0]?.setFrame(step >= 2 ? 2 : step);
     this.ui.setExitAction(() => this.closePanel());
     if (step >= 2) {
-      this.ui.showPanel(
-        t('keeper'),
-        [t('keeperPaperwork'), t('formApproved')],
-        [
-          {
-            label: t('continue'),
-            run: () => {
-              this.closePanel();
-              this.objective();
-            },
-          },
-        ],
-        { portrait: portraits.keeper[2] },
-      );
+      // Step 4: approval is a caption, not a modal; the objective chip
+      // already carries the bell instruction (lobbyBell).
+      this.closePanel();
+      this.ui.sayEssential(t('keeperPaperwork'), t('chapterTwo'));
+      this.objective();
       return;
     }
-    this.ui.showPanel(t('keeper'), [t('hopscotchIntro')], [], {
+    this.ui.showPanel(t('keeper'), step === 0 ? [t('hopscotchIntro')] : [], [], {
       portrait: portraits.keeper[step === 0 ? 0 : 1],
       content: lobbyHopscotch(step, (answer) => {
         if (!this.puzzles.answerForm(answer)) {
@@ -726,21 +729,19 @@ export class LobbyScene extends GameScene {
     });
   }
 
-  private opening(index: number): void {
+  private opening(_index: number): void {
     this.ui.root.dataset.lobbyOpening = 'true';
-    this.beginModal(() => this.opening(index));
+    this.beginModal(() => this.opening(0));
     this.streetAudio.interaction('paper');
+    // Step 4: one card, both character lines (was two sequential panels).
     this.ui.showPanel(
       t('chapterTwo'),
-      [t(index === 0 ? 'lobbyOpeningOne' : 'lobbyOpeningTwo')],
+      [t('lobbyOpeningOne'), t('lobbyOpeningTwo')],
       [
-        {
-          label: t(index === 0 ? 'nextLine' : 'lobbyStart'),
-          run: () => (index === 0 ? this.opening(1) : this.closePanel()),
-        },
-        { label: t('skip'), run: () => this.closePanel() },
+        { label: t('lobbyStart'), kind: 'advance', run: () => this.closePanel() },
+        { label: t('skip'), kind: 'skip', run: () => this.closePanel() },
       ],
-      { portrait: index === 0 ? keeperWelcome : iftiWelcome },
+      { portrait: keeperWelcome, kind: 'dialogue' },
     );
   }
 
@@ -750,10 +751,10 @@ export class LobbyScene extends GameScene {
       t('chapterTwo'),
       [t(resumed ? 'lobbyResume' : 'lobbyIntro'), t('lobbyOpeningThought')],
       [
-        { label: t('lobbyStart'), run: () => this.closePanel() },
-        { label: t('lobbyReplayIntro'), run: () => this.opening(0) },
+        { label: t('lobbyStart'), kind: 'advance', run: () => this.closePanel() },
+        { label: t('lobbyReplayIntro'), kind: 'choice', run: () => this.opening(0) },
       ],
-      { portrait: keeperWelcome },
+      { portrait: keeperWelcome, kind: 'dialogue' },
     );
   }
 
@@ -923,7 +924,7 @@ export class LobbyScene extends GameScene {
       this.streetAudio.interaction('parcel');
       this.streetAudio.gateChime(this.sorted.size);
       this.ui.say(t('filedParcel', { label }));
-      if (this.sorted.size === parcels.length) this.ui.say(t('lobbyAllDelivered'));
+      if (this.sorted.size === parcels.length) this.ui.sayKey('lobbyAllDelivered');
       this.objective();
     });
   }
@@ -973,12 +974,25 @@ export class LobbyScene extends GameScene {
       this.ui.showPanel(
         t('ifti'),
         [
-          t('inspectionIntro'),
-          t(
-            getDifficulty() === 'hard' && !chapterPreferences().assisted && !this.inspectorHint
-              ? 'inspectionRecall'
-              : 'inspectionLegend',
-          ),
+          // Step 4: intro + legend once (round 1); later rounds ask only.
+          ...(round === 0
+            ? [
+                t('inspectionIntro'),
+                t(
+                  getDifficulty() === 'hard' && !chapterPreferences().assisted && !this.inspectorHint
+                    ? 'inspectionRecall'
+                    : 'inspectionLegend',
+                ),
+              ]
+            : getDifficulty() === 'hard'
+              ? [
+                  t(
+                    !chapterPreferences().assisted && !this.inspectorHint
+                      ? 'inspectionRecall'
+                      : 'inspectionLegend',
+                  ),
+                ]
+              : []),
           t('inspectionQuestion', { item: t(parcels[round].label), count: round + 1 }),
         ],
         ['stampDiamond', 'stampCircle', 'stampPaw']
@@ -1014,12 +1028,8 @@ export class LobbyScene extends GameScene {
       );
       return;
     }
-    this.ui.showPanel(
-      t('ifti'),
-      [t('inspectorLine')],
-      [{ label: t('stampAction'), run: () => this.complete() }],
-      { portrait: portraits.ifti[2] },
-    );
+    // Step 4: inspector verdict rides the reward card (one panel, not two).
+    this.complete();
   }
 
   private complete(): void {
@@ -1039,12 +1049,12 @@ export class LobbyScene extends GameScene {
     this.beginModal(() => this.showReward());
     this.ui.showPanel(
       t('stamp'),
-      [t('pounceUnlocked'), t('pouncePayoff')],
+      [t('inspectorLine'), t('pounceUnlocked'), t('pouncePayoff')],
       [
-        { label: t('practiceStart'), run: () => this.startPractice() },
-        { label: t('practiceSkip'), run: () => this.finishPractice() },
+        { label: t('practiceStart'), kind: 'choice', run: () => this.startPractice() },
+        { label: t('practiceSkip'), kind: 'choice', run: () => this.finishPractice() },
       ],
-      { reward: true, portrait: iftiProud },
+      { reward: true, portrait: iftiProud, kind: 'task' },
     );
   }
 
@@ -1055,7 +1065,7 @@ export class LobbyScene extends GameScene {
     if (!settings.reducedFx) this.cameras.main.fadeIn(250, 17, 30, 25);
     this.closePanel();
     this.objective();
-    this.ui.say(t('practiceInstructions'));
+    this.ui.sayKey('practiceInstructions');
   }
 
   private finishPractice(): void {
@@ -1073,13 +1083,12 @@ export class LobbyScene extends GameScene {
     this.ui.showPanel(
       t('clear'),
       [
-        t('pounceUnlocked'),
         t(this.practiceHits === 7 ? 'practiceComplete' : 'practiceReturn'),
         t('chapterTwoEnding'),
         t('stairsReady'),
       ],
       [
-        { label: t('stairsNext'), run: () => void this.enterStairs() },
+        { label: t('stairsNext'), kind: 'choice', run: () => void this.enterStairs() },
         { label: t('back'), run: () => this.scene.start(SCENES.TITLE) },
         {
           label: t('practiceAgain'),
@@ -1093,7 +1102,7 @@ export class LobbyScene extends GameScene {
         },
         { label: t('replay'), run: () => this.restartPuzzle() },
       ],
-      { reward: true, portrait: keeperProud },
+      { reward: true, portrait: keeperProud, kind: 'choice' },
     );
   }
 
@@ -1132,21 +1141,17 @@ export class LobbyScene extends GameScene {
       t('bonusCount', { count: this.postcards.toString(2).replace(/0/g, '').length }),
     );
     if (this.practice)
-      this.ui.updateObjective(
-        t('practiceObjective', {
-          count: this.practiceHits.toString(2).replace(/0/g, '').length,
-          key: pounceKey() === 'SHIFT' ? 'Shift' : 'X',
-        }),
-      );
+      this.ui.updateObjectiveKey('practiceObjective', {
+        count: this.practiceHits.toString(2).replace(/0/g, '').length,
+        key: pounceKey() === 'SHIFT' ? 'Shift' : 'X',
+      });
     else if (!this.paperwork) this.ui.updateObjective(t('lobbyPaperwork'));
-    else if (!this.opened) this.ui.updateObjective(t('lobbyBell'));
+    else if (!this.opened) this.ui.updateObjectiveKey('lobbyBell');
     else if (this.carried !== undefined)
-      this.ui.updateObjective(
-        t('lobbyCarryToShelf', {
-          label: t(parcels[this.carried].label),
-          symbol: ['◆', '●', '✦'][this.carried],
-        }),
-      );
+      this.ui.updateObjectiveKey('lobbyCarryToShelf', {
+        label: t(parcels[this.carried].label),
+        symbol: ['◆', '●', '✦'][this.carried],
+      });
     else if (this.sorted.size < parcels.length)
       this.ui.updateObjective(t('lobbySort', { count: this.sorted.size, total: parcels.length }));
     else this.ui.updateObjective(t('lobbyInspect'));
@@ -1154,7 +1159,7 @@ export class LobbyScene extends GameScene {
 
   private hint(): void {
     if (!this.dialog)
-      this.ui.say(t(!this.paperwork ? 'lobbyPaperwork' : !this.opened ? 'noBell' : 'lobbyHint'));
+      this.ui.sayKey(!this.paperwork ? 'lobbyPaperwork' : !this.opened ? 'noBell' : 'lobbyHint');
   }
 
   private closePanel(): void {
