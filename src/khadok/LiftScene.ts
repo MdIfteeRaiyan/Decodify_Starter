@@ -1,3 +1,4 @@
+import { evictTextures } from './textureEviction';
 import { sceneHandoff, reloadChapter } from './sceneHandoff';
 import Phaser from 'phaser';
 import { GameScene } from '@/scenes/GameScene';
@@ -8,7 +9,8 @@ import { audio } from '@/systems/Audio';
 import { MovingPlatform } from '@/entities/MovingPlatform';
 import { fourthChapter } from './campaign';
 import { KhadokPlayer, PLAYER_SPEC } from './KhadokPlayer';
-import { StreetOverlay } from './StreetOverlay';
+import { StreetOverlay, type PanelAction } from './StreetOverlay';
+import type { PanelKind } from './dialogueAdvance';
 import { StreetAudio } from './StreetAudio';
 import { InteractionInput } from './interactionInput';
 import { ThreeHearts } from './campaignStats';
@@ -20,7 +22,7 @@ import {
   acceptLiftSymbol,
   type LiftCheckpoint,
 } from './liftState';
-import { t, language } from './localization';
+import { t, th, language } from './localization';
 import {
   makeLiftQuiz,
   stepLiftQuiz,
@@ -163,7 +165,7 @@ export class LiftScene extends GameScene {
     this.ui = new StreetOverlay(
       {
         interact: { label: t('interact'), run: () => this.interact() },
-        hint: { label: t('hint'), run: () => this.ui.say(t('liftHelp')) },
+        hint: { label: t('hint'), run: () => this.ui.sayKey('liftHelp') },
         pause: { label: t('pause'), run: () => this.pause() },
         echo: { label: t('echo'), run: () => this.echo() },
       },
@@ -336,18 +338,23 @@ export class LiftScene extends GameScene {
       this.eventButton?.remove();
       this.ui.destroy();
       this.music.destroy();
+      evictTextures(this, ['khadok.lift.']);
     });
     this.objective();
     this.save();
     if (this.health.remaining === 0) this.gameOver();
     else if (this.state.stage === 3) this.completion();
     else if (this.state.quiz) {
-      if (this.state.quiz.phase === 'boarding' && this.state.stage === 0)
-        this.show(
-          t('chapterFour'),
-          [t('quizLiftWelcome')],
-          [{ label: t('quizBoardTogether'), run: () => this.beginQuizRide() }],
-        );
+      if (this.state.quiz.phase === 'boarding' && this.state.stage === 0) {
+        // Step 4B: goal stays on the objective chip (+ recap);
+        // welcome then boarding queue as essential captions, each
+        // with full reading time. Ride begins at once.
+        this.beginQuizRide(true, false);
+        this.ui.recordCaption(
+          t('quizRideGoal', { count: this.state.quiz.answered }), t('chapterFour'));
+        this.ui.sayEssential(t('quizLiftWelcome'), t('chapterFour'));
+        this.ui.sayEssential(t('quizTanishaBoarding'), t('chapterFour'));
+      }
       else this.beginQuizRide(false);
     } else if (this.state.stage === 2) {
       this.player.body.reset(610, 435);
@@ -361,7 +368,8 @@ export class LiftScene extends GameScene {
       this.show(
         t('chapterFour'),
         [t('liftArrival')],
-        [{ label: t('liftEnter'), run: () => this.close() }],
+        [{ label: t('liftEnter'), kind: 'advance', run: () => this.close() }],
+        'dialogue',
       );
   }
   private drawCabin(offset: number) {
@@ -390,7 +398,7 @@ export class LiftScene extends GameScene {
     bind('F', () => this.slide());
     bind('Q', () => this.echo());
     bind('G', () => this.sense());
-    bind('H', () => this.ui.say(t('liftHelp')));
+    bind('H', () => this.ui.sayKey('liftHelp'));
     bind('P', () => this.pause());
     bind('ESC', () => {
       if (this.view === 'settings') this.pausePanel();
@@ -521,7 +529,7 @@ export class LiftScene extends GameScene {
       this.save();
     }
   }
-  private beginQuizRide(reset = true) {
+  private beginQuizRide(reset = true, announceGoal = true) {
     if (!this.state.quiz) return;
     if (reset) {
       this.state.quiz.phase = 'boarding';
@@ -535,9 +543,10 @@ export class LiftScene extends GameScene {
     this.cameras.main.centerOn(830, 285);
     this.close();
     this.save();
-    this.ui.say(
-      t(reset ? 'quizTanishaBoarding' : 'quizRideGoal', { count: this.state.quiz.answered }),
-    );
+    if (announceGoal)
+      this.ui.sayEssential(
+        t('quizRideGoal', { count: this.state.quiz.answered }), t('chapterFour'));
+    this.objective();
   }
   private updateQuizRide(time: number, delta: number) {
     const q = this.state.quiz!;
@@ -767,7 +776,7 @@ export class LiftScene extends GameScene {
     const footer = document.createElement('div');
     footer.className = 'khadok-quiz-footer';
     const controls = document.createElement('small');
-    controls.textContent = t('quizUntimed');
+    controls.textContent = th('quizUntimed');
     footer.append(hint, controls);
     dock.append(top, title, answers, feedback, footer);
     this.ui.root.append(dock);
@@ -805,7 +814,7 @@ export class LiftScene extends GameScene {
       this.music.gateChime(q.answered - 1);
       this.save();
       this.objective();
-      this.ui.say(t('quizCorrect'));
+      this.ui.say(t((['quizCorrect', 'quizCorrectTwo', 'quizCorrectThree'] as const)[(q.answered - 1) % 3]));
     } else {
       this.missedSlots.add(slot);
       this.quizFeedback = this.missedSlots.size === 1
@@ -836,7 +845,7 @@ export class LiftScene extends GameScene {
     }
     this.eventButton.dataset.liftEvent = event;
     this.eventButton.dataset.settled = String(settled);
-    const label = t(
+    const label = th(
       settled
         ? 'liftEventSafe'
         : event === 'sway'
@@ -947,6 +956,7 @@ export class LiftScene extends GameScene {
           },
         },
       ],
+      'task',
     );
   }
   private symbols() {
@@ -971,6 +981,7 @@ export class LiftScene extends GameScene {
         })),
         { label: t('liftReadAgain'), run: () => this.ui.say(t('liftSymbolOrder')) },
       ],
+      'task',
     );
   }
   private board() {
@@ -980,6 +991,7 @@ export class LiftScene extends GameScene {
       [
         {
           label: t('liftBoard'),
+          kind: 'advance',
           run: () => {
             this.state.stage = 2;
             this.state.position = { x: 610, y: 435 };
@@ -993,6 +1005,7 @@ export class LiftScene extends GameScene {
           },
         },
       ],
+      'dialogue',
     );
   }
   private completion() {
@@ -1010,7 +1023,7 @@ export class LiftScene extends GameScene {
     this.ui.updateLives(this.health.remaining);
     this.show(
       t('liftComplete'),
-      [t(this.state.quiz ? 'quizArrivedTogether' : 'liftIfteeLine'), t('liftScentReward')],
+      [t(this.state.quiz ? 'quizArrivedTogether' : 'liftIfteeLine'), th('liftScentReward')],
       [
         { label: t('enterKitchen'), run: () => void this.enterKitchen() },
         {
@@ -1023,6 +1036,7 @@ export class LiftScene extends GameScene {
         { label: t('quizReplay'), run: () => this.replayQuiz() },
         { label: t('menuReturn'), run: () => this.scene.start(SCENES.TITLE) },
       ],
+      'choice',
     );
   }
   private objective() {
@@ -1031,17 +1045,15 @@ export class LiftScene extends GameScene {
       this.ui.updateObjective(t('quizRideGoal', { count: this.state.quiz.answered }));
       return;
     }
-    this.ui.updateObjective(
-      t(
-        this.state.stage === 0
-          ? 'liftGoalTalk'
-          : this.state.stage === 1
-            ? 'liftSymbolOrder'
-            : this.state.stage === 2
-              ? 'liftRideGoal'
-              : 'liftExploreGoal',
-        { count: this.state.waves },
-      ),
+    this.ui.updateObjectiveKey(
+      this.state.stage === 0
+        ? 'liftGoalTalk'
+        : this.state.stage === 1
+          ? 'liftSymbolOrder'
+          : this.state.stage === 2
+            ? 'liftRideGoal'
+            : 'liftExploreGoal',
+      { count: this.state.waves },
     );
     this.ui.updateCollectibles(this.state.keepsake ? t('liftKeepsakeSaved') : '');
   }
@@ -1126,7 +1138,12 @@ export class LiftScene extends GameScene {
     this.state.slideCooldown = p.slide.cooldownMs;
     khadokProgress.saveLift(this.state);
   }
-  private show(title: string, lines: string[], actions: { label: string; run: () => void }[]) {
+  private show(
+    title: string,
+    lines: string[],
+    actions: PanelAction[],
+    kind: PanelKind = 'system',
+  ) {
     this.eventButton?.remove();
     this.eventButton = undefined;
     this.hideQuiz();
@@ -1135,9 +1152,9 @@ export class LiftScene extends GameScene {
     input.releaseAll();
     (this.player as KhadokPlayer).cancelAbilities();
     this.player.body.setVelocity(0, 0);
-    this.reopen = () => this.show(title, lines, actions);
+    this.reopen = () => this.show(title, lines, actions, kind);
     this.ui.setExitAction(title === t('liftComplete') ? undefined : () => this.close());
-    this.ui.showPanel(title, lines, actions);
+    this.ui.showPanel(title, lines, actions, { kind });
   }
   private close() {
     delete this.ui.root.dataset.completion;

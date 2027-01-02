@@ -15,14 +15,24 @@ import { marketCoverBackground } from './artAssets';
 import './khadok.css';
 import './definitive.css';
 import './mobile.css';
+import './stage.css';
+import {
+  installStageService,
+  needsRotateGate,
+  requestPlayDisplay,
+  rotateGateDismissed,
+  showRotateGate,
+} from './stage';
 import { settingsView } from './settingsView';
 import { StreetAudio } from './StreetAudio';
 import { chapterTwoPreview } from './developmentPreview';
 import { saveTransferView } from './saveTransferView';
 import { forgetStreetCheckpoint } from './streetState';
 import { enterPartTwo } from './partTwoEntry';
+import { sessionRecapLog } from './dialogueAdvance';
 
 export function mountKhadokEntry(title: Phaser.Scene): void {
+  installStageService();
   const menuAudio = new StreetAudio();
   const updateMusic = () => menuAudio.sync('intro');
   title.events.on('update', updateMusic);
@@ -38,9 +48,30 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
   menu.lang = language;
   menu.style.setProperty('--khadok-cover', marketCoverBackground);
   let opening = false;
+  let displayGatePromise: Promise<void> | null = null;
+  // Landscape-first: on the first Play tap, await the actual fullscreen /
+  // landscape-lock outcome before launching, so a late rotation cannot flip
+  // orientation after the scene starts (which pauses it) and a denied or
+  // unsupported request still gets the designed rotate gate once. The gate
+  // always resolves — rotate, or tap the portrait escape — never traps.
+  function displayGate(): Promise<void> {
+    displayGatePromise ??= (async () => {
+      const outcome = await requestPlayDisplay().catch(() => 'denied' as const);
+      if (needsRotateGate(outcome) && !rotateGateDismissed()) {
+        await new Promise<void>((resolve) =>
+          showRotateGate(
+            { title: t('rotateTitle'), body: t('rotateBody'), portrait: t('rotatePortrait') },
+            resolve,
+          ),
+        );
+      }
+    })();
+    return displayGatePromise;
+  }
   async function launchPartTwo() {
     if (opening || !khadokProgress.rooftopReached) return;
     opening = true;
+    await displayGate();
     try {
       await enterPartTwo(title);
     } catch (error) {
@@ -75,6 +106,7 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
     )
       return;
     opening = true;
+    await displayGate();
     loading.lang = language;
     loadingTitle.textContent = t('title');
     loadingChapter.textContent = t(
@@ -124,7 +156,13 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
       if (chapter === 5) khadokProgress.beginKitchen();
       if (chapter === 4) khadokProgress.beginLift();
       if (!manager.keys[key]) manager.add(key, Scene);
-      if (chapter === 1 && !checkpoint) writeStreetCheckpoint(null);
+      if (chapter === 1 && !checkpoint) {
+        // Start-over/new campaign without refresh: recap is scoped to
+        // the run, so the previous run's dialogue is cleared here.
+        // Resume/checkpoint and later-chapter launches keep it.
+        sessionRecapLog.clear();
+        writeStreetCheckpoint(null);
+      }
       menu.parentElement?.append(loading);
       manager.getScene(key).events.once('shutdown', () => loading.remove());
       title.scene.start(key, { checkpoint, loading: { element: loading, progress } });
@@ -215,18 +253,24 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
         else show('chapters');
       });
       resume.disabled = !checkpoint && !khadokProgress.echoMeow;
+      // Single journey entry: this button opens chapter select (resume /
+      // start over / play chapter / locked chapters) in every save state.
+      // A separate Chapters button duplicated this exact output.
       const newGame = button(t('newGame'), () => {
-        if (checkpoint) {
-          show('chapters');
-          setStatus(t('startOverPrompt'));
-        } else void launch();
+        show('chapters');
+        if (checkpoint) setStatus(t('startOverPrompt'));
       });
       actions.append(
         newGame,
         resume,
-        button(t('chapters'), () => show('chapters')),
         button(t('settings'), () => show('settings')),
         button(t('credits'), () => show('credits')),
+        button(t('fullscreen'), () => {
+          if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+          else if (document.documentElement.dataset.input === 'coarse')
+            void requestPlayDisplay();
+          else void document.documentElement.requestFullscreen?.().catch(() => {});
+        }),
       );
     } else {
       heading.textContent = {
@@ -341,10 +385,18 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
     content.append(actions, status);
     menu.replaceChildren(content);
     if (newSection) menu.scrollTop = 0;
-    if (focus)
-      actions
-        .querySelector<HTMLButtonElement>('button:not([disabled])')
-        ?.focus({ preventScroll: true });
+    if (focus) {
+      if (section === 'settings' || section === 'credits') {
+        // Focusing the (below-the-fold) Back button made Enter exit settings
+        // immediately and left focus invisible. Land on the heading instead.
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      } else {
+        actions
+          .querySelector<HTMLButtonElement>('button:not([disabled])')
+          ?.focus({ preventScroll: true });
+      }
+    }
   }
 
   menu.addEventListener('keydown', (event) => {
@@ -352,6 +404,27 @@ export function mountKhadokEntry(title: Phaser.Scene): void {
   });
   host.append(menu);
   show('home');
+  // Warm the likely next chapter chunk while the player reads the menu so
+  // Play starts without a network wait. Skipped on Data Saver / 2G, and
+  // failures are silent: launch() retries the import on tap as before.
+  const connection = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } })
+    .connection;
+  if (!connection?.saveData && !/2g/.test(connection?.effectiveType ?? '')) {
+    const warm = () => {
+      const next = khadokProgress.kitchenUnlocked
+        ? import('./KitchenScene')
+        : khadokProgress.liftUnlocked
+          ? import('./LiftScene')
+          : khadokProgress.pounce
+            ? import('./StairScene')
+            : khadokProgress.echoMeow
+              ? import('./LobbyScene')
+              : import('./KhadokScene');
+      void next.catch(() => {});
+    };
+    if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 3000 });
+    else setTimeout(warm, 1200);
+  }
   if (chapterTwoPreview) requestAnimationFrame(() => void launch(undefined, 2));
   const retry = new URL(location.href);
   const pending = retry.searchParams.get('khadok-retry');
