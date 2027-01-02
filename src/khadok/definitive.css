@@ -589,12 +589,12 @@ body:has(.khadok-menu) { touch-action: auto; }
 .khadok-ekka-cell[data-cell="1"],.khadok-ekka-cell[data-cell="2"],.khadok-ekka-cell[data-cell="3"],.khadok-ekka-cell[data-cell="6"]{grid-column:1/-1;width:52%;justify-self:center}
 .khadok-ekka-cell:hover:not(:disabled){background:#ffffff22}
 .khadok-ekka-cell:disabled{cursor:default;opacity:.92}
-.khadok-ekka-watch{background:#f5cb87!important;color:#23372f;border-style:solid;transform:scale(1.06)}
+.khadok-ekka-watch{background:#f5cb87!important;color:#23372f;border-style:solid;transform:scale(1.06);animation:khadok-ekka-hop .45s ease}@keyframes khadok-ekka-hop{0%{transform:translateY(0) scale(1)}40%{transform:translateY(-7px) scale(1.07) rotate(-1deg)}100%{transform:translateY(0) scale(1.06)}}
 .khadok-ekka-done{background:#3d6a54;border-style:solid}
 .khadok-ekka-hintcell{outline:3px solid #ffcf7b;outline-offset:2px}
 .khadok-ekka-replay{min-height:44px;border:0;background:transparent;color:#e7d5ae;text-decoration:underline;text-underline-offset:3px;font-size:.85rem}
 @media(max-height:500px) and (orientation:landscape){.khadok-ekka-cell{min-height:34px;font-size:.9rem}.khadok-ekka-court{gap:3px;padding:6px}}
-@media (prefers-reduced-motion:reduce){.khadok-ekka-watch{transform:none}.khadok-ekka-cell{transition:none}}
+@media (prefers-reduced-motion:reduce){.khadok-ekka-watch{transform:none;animation:none}.khadok-ekka-cell{transition:none}}
 @media(max-height:500px) and (orientation:landscape){
  .khadok-ekka{width:min(36rem,94vw);display:grid;grid-template-columns:1fr 1fr;column-gap:.6rem;align-items:start}
  .khadok-ekka .khadok-quiz-header{grid-column:1/-1}
@@ -627,5 +627,5 @@ body:has(.khadok-menu) { touch-action: auto; }
  .khadok-ekka .khadok-quiz-feedback{font-size:.75rem;padding:.35rem .5rem}
 }
 @media(max-height:500px) and (orientation:landscape){
- .khadok-ekka-court .khadok-ekka-cell{min-height:30px!important;padding:.1rem}
+ .khadok-ekka-court .khadok-ekka-cell{min-height:44px!important;height:44px;box-sizing:border-box;padding:0}.khadok-ekka-court{gap:0;padding:0;grid-row:1/span 4}.khadok-ekka .khadok-quiz-header{grid-column:1}.khadok-ekka{top:.4rem;bottom:auto;max-height:calc(100dvh - .8rem);padding:.15rem;width:min(42rem,96vw)}.khadok-ekka h2{margin-bottom:.25rem}.khadok-ekka .khadok-quiz-header{padding:.2rem .4rem}
 }

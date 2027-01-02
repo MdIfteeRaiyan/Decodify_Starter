@@ -71,3 +71,24 @@ for (const [name, size] of [['portrait', { width: 390, height: 844 }],
     });
   }
 }
+
+test('kanamachhi muted + keyboard-only via visual cues', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 915, height: 412 });
+  await page.addInitScript(() => {
+    localStorage.setItem('decodify.settings.v1', JSON.stringify({ muted: true, reducedFx: false }));
+  });
+  await openKanamachhi(page, 'en');
+  await page.locator('.khadok-trail-next').click();
+  await expect(page.locator('.khadok-kanamachhi')).toHaveAttribute('data-phase', 'input', { timeout: 10000 });
+  for (let i = 0; i < 13; i++) {
+    const next = page.locator('.khadok-trail-next');
+    if (await next.isVisible()) await next.click();
+    await expect(page.locator('.khadok-kanamachhi')).toHaveAttribute('data-phase', 'input', { timeout: 10000 });
+    const sound = await page.locator('.khadok-trail-sequence [aria-current="step"]').getAttribute('data-sound');
+    const idx = await page.evaluate((s) => [...document.querySelectorAll('.khadok-trail-choices button')].findIndex((b) => (b as HTMLElement).dataset.sound === s), sound);
+    expect(idx).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press(String(idx + 1));
+  }
+  await expect(page.locator('.khadok-panel')).toContainText('pro!');
+});

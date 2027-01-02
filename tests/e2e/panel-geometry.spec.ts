@@ -140,7 +140,7 @@ for (const viewport of [
     // Attack visibility with automated pixel assertions per phase.
     for (const [name, setup] of [
       ['attack-warning', `s.state.cycle=0; s.state.attackClock=400; s.encounter.waves=[]; s.encounter.fired=true;`],
-      ['attack-wave', `s.state.cycle=0; s.state.attackClock=1100; s.encounter.waves=[{x:620,previousX:640}]; s.encounter.fired=true;`],
+      ['attack-wave', `s.state.cycle=0; s.state.attackClock=1100; s.encounter.waves=[{id:1,x:620,previousX:640}]; s.encounter.fired=true;`],
       ['attack-overhead', `s.state.cycle=1; s.state.attackClock=1200; s.state.aimX=520; s.encounter.waves=[]; s.encounter.fired=true;`],
     ] as const) {
       await page.evaluate((code) => {
