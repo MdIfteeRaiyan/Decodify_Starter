@@ -1,6 +1,6 @@
-import arrivalCoughUrl from './audio/mimo-arrival-cough.wav';
+import arrivalCoughUrl from './audio/mimo-arrival-cough.mp3';
 import { t } from './localization';
-import fallUrl from './audio/mimo-fall.wav';
+import fallUrl from './audio/mimo-fall.mp3';
 let fallingVoice: HTMLAudioElement | undefined;
 let lastFallVoice = -10000;
 if (typeof document !== 'undefined') {
@@ -14,7 +14,7 @@ if (typeof document !== 'undefined') {
   });
 }
 
-import crowdUrl from './audio/boli-crowd.wav';
+import crowdUrl from './audio/boli-crowd.mp3';
 import { audio } from '@/systems/Audio';
 import { settings } from '@/systems/Settings';
 import { beatLength, marketBeatPitch, marketScore, midiPitch } from './marketScore';
@@ -235,6 +235,17 @@ export class StreetAudio {
     const pitch = marketBeatPitch(round, hit);
     this.note(this.drum, pitch * 2, pitch * 2, now, 0.13, 0.13, 'sine');
     this.note(this.drum, 247, 120, now, 0.095, 0.16, 'triangle');
+  }
+
+  /** Kanamachhi stall objects: tin tok, bell ting, bowl thum. */
+  trailSound(sound: 'tin' | 'bell' | 'bowl'): void {
+    if (!this.context || !this.drum || settings.muted || this.state === 'paused') return;
+    const now = this.context.currentTime;
+    if (sound === 'tin') this.note(this.drum, 620, 480, now, 0.09, 0.14, 'square');
+    else if (sound === 'bell') {
+      this.note(this.drum, 1568, 1568, now, 0.35, 0.1, 'sine');
+      this.note(this.drum, 2093, 2093, now, 0.22, 0.05, 'sine');
+    } else this.note(this.drum, 196, 130, now, 0.22, 0.18, 'sine');
   }
 
   gateChime(count: number): void {

@@ -14,14 +14,14 @@ import { MARKET_TEXTURE, marketElevation, YARD_TEXTURE, yardElevation } from './
 import { marketMaterials } from './marketMaterials';
 import { chapterOneCast as castAssets, castPortraits, saifulExpressions } from './castAssets';
 import { SoundTrail, trailSounds, type TrailSound } from './SoundTrail';
-import { soundTrailView } from './soundTrailView';
+import { soundTrailView, stallOrder } from './soundTrailView';
 import { chapterPreferences } from './preferences';
 import { settingsView } from './settingsView';
 import { chapterLoading } from './chapterLoading';
 import { streetFoundation } from './streetFoundation';
 import { drawCast, drawFish, drawMimo, makeStreetSurfaces, streetBackdrop } from './streetArt';
 import { StreetOverlay } from './StreetOverlay';
-import { language, t } from './localization';
+import { language, t, th } from './localization';
 import { getDifficulty } from './difficulty';
 import { marketDialogue, type MarketConversation } from './marketDialogue';
 import { mixChannels, StreetAudio } from './StreetAudio';
@@ -285,6 +285,17 @@ export class KhadokScene extends GameScene {
     if (this.mode !== 'playing') return;
     this.updateStreetObstacles(delta);
     const talkTarget = this.nearbySpeaker();
+    // Step 6 smart chip target: Saiful -> gate resonator -> yard exit.
+    this.ui.updateGuidance(
+      { x: this.player.x, y: this.player.y },
+      !this.run.solvedRhythm
+        ? this.level.tileToWorld(saifulTile.x, saifulTile.y)
+        : !this.run.gateOpened && this.resonator
+          ? { x: this.resonator.x, y: this.resonator.y }
+          : this.level.goal
+            ? { x: this.level.goal.x, y: this.level.goal.y }
+            : undefined,
+    );
     const gateNear = Boolean(this.resonator && this.near(this.resonator, 140));
     this.ui.root.toggleAttribute('data-gate-cue', gateNear);
     const echoNear =
@@ -296,9 +307,9 @@ export class KhadokScene extends GameScene {
     for (const [i, plant] of this.foliage.entries())
       plant.setRotation(settings.reducedFx ? 0 : Math.sin(time * 0.0008 + i) * 0.008);
     if (this.resonator && this.near(this.resonator, 140) && !this.run.gateOpened) {
-      this.ui.setInteractionPrompt(t(this.run.solvedRhythm ? 'gateActivate' : 'gateLearn'));
+      this.ui.setInteractionPrompt(th(this.run.solvedRhythm ? 'gateActivate' : 'gateLearn'));
       this.resonator.setStrokeStyle(3, this.run.solvedRhythm ? 0xffe0a0 : 0x3e3326);
-    } else if (this.nearbyYardBell() >= 0) this.ui.setInteractionPrompt(t('bellActivate'));
+    } else if (this.nearbyYardBell() >= 0) this.ui.setInteractionPrompt(th('bellActivate'));
     else this.ui.setTalkTarget(talkTarget);
     this.ui.setAmbientTarget(talkTarget);
     if (talkTarget && this.ui.canShowAmbient && this.proximity.canSpeak(talkTarget, time)) {
@@ -312,6 +323,7 @@ export class KhadokScene extends GameScene {
         ),
         talkTarget,
         talkTarget === 'cat' ? castPortraits.localCat : saifulExpressions[0],
+        this.speakerAnchor(talkTarget),
       );
     }
     if (this.tutorialVisible && this.player.x >= 405) {
@@ -713,7 +725,7 @@ export class KhadokScene extends GameScene {
       Math.abs(this.player.x - this.marketShutter.x) < 52
     ) {
       this.shutterHintShown = true;
-      this.ui.say(t('marketClosed'), castPortraits.saiful);
+      this.ui.sayKey('marketClosed', undefined, castPortraits.saiful);
     }
     if (!this.handcart || !this.run.gateOpened) return;
     this.cartElapsed += Math.min(delta, 100);
@@ -782,9 +794,12 @@ export class KhadokScene extends GameScene {
     };
     bind('E', () => this.interact());
     bind('F',()=>this.slide());
-    for (const [i, sound] of trailSounds.entries()) {
-      bind(['ONE', 'TWO', 'THREE'][i], () => this.chooseTrailSound(sound));
-      bind('NUMPAD_' + ['ONE', 'TWO', 'THREE'][i], () => this.chooseTrailSound(sound));
+    for (const i of [0, 1, 2]) {
+      // Keys follow the visible stall position, which rotates per latch.
+      const pick = () => this.chooseTrailSound(
+        (this.trail.practice ? trailSounds : stallOrder[this.rhythm.round % 3])[i]);
+      bind(['ONE', 'TWO', 'THREE'][i], pick);
+      bind('NUMPAD_' + ['ONE', 'TWO', 'THREE'][i], pick);
     }
     bind('H', () => this.hint());
     bind('Q', () => this.echoMeow());
@@ -811,20 +826,24 @@ export class KhadokScene extends GameScene {
     this.openingTimer?.remove();
     this.openingTimer = undefined;
     if (index === 0) audio.play('street-open');
-    if (index === 0 && !settings.reducedFx)
-      this.openingTimer = this.time.delayedCall(4200, () => this.showIntro(1));
-    const lines = index === 0 ? [t('wide'), t('scent')] : [t('thought'), t('controls')];
+    // Step 4: one opening card (scene, scent, thought, controls).
+    const lines = [t('wide'), t('thought')];
     this.ui.showPanel(
-      index === 0 ? t('chapter') : t('follow'),
+      t('chapter'),
       lines,
       [
         {
-          label: index === 0 ? t('continue') : t('startChapter'),
-          run: () => (index === 0 ? this.showIntro(1) : this.startPlay()),
+          label: t('startChapter'),
+          kind: 'advance',
+          run: () => this.startPlay(),
         },
-        { label: t('skip'), run: () => this.startPlay() },
+        { label: t('skip'), kind: 'skip', run: () => this.startPlay() },
       ],
-      { shot: index, feastPortrait: index === 1 },
+      {
+        shot: 0,
+        feastPortrait: false,
+        kind: 'dialogue',
+      },
     );
   }
 
@@ -836,6 +855,12 @@ export class KhadokScene extends GameScene {
     this.tutorialVisible = true;
     this.ui.setTutorialVisible(true);
     this.ui.say(t('fishThought'));
+  }
+
+  private speakerAnchor(id: 'saiful' | 'cat'): { x: number; y: number } {
+    const tile = id === 'saiful' ? saifulTile : localCatTile;
+    const w = this.level.tileToWorld(tile.x, tile.y);
+    return { x: (w.x - this.cameras.main.scrollX) / 960, y: 0.55 };
   }
 
   private nearbySpeaker(): 'saiful' | 'cat' | undefined {
@@ -882,14 +907,14 @@ export class KhadokScene extends GameScene {
     const speaker = this.nearbySpeaker();
     if (speaker === 'cat') {
       this.run.helpedLocalCat = true;
-      this.ui.sayAmbient(t('catLine'), 'cat', castPortraits.localCat);
+      this.ui.sayAmbient(t('catLine'), 'cat', castPortraits.localCat, this.speakerAnchor('cat'));
       audio.play('ui');
     } else if (speaker === 'saiful') {
       if (this.run.solvedRhythm)
-        this.ui.sayAmbient(t('saifulAmbient'), 'saiful', saifulExpressions[4]);
+        this.ui.sayAmbient(t('saifulAmbient'), 'saiful', saifulExpressions[4], this.speakerAnchor('saiful'));
       else this.startMarketTalk('greeting');
     } else if (this.resonator && this.near(this.resonator, 140)) {
-      if (this.run.gateOpened) this.ui.say(t('yardEntry'));
+      if (this.run.gateOpened) this.ui.sayKey('yardEntry');
       else if (this.run.solvedRhythm) this.echoMeow();
       else this.ui.say(t('gateLearn'));
     } else if (this.nearbyYardBell() >= 0) this.echoMeow();
@@ -910,24 +935,34 @@ export class KhadokScene extends GameScene {
     if (!conversation) return;
     const lines = marketDialogue[conversation.name];
     const turn = lines[conversation.index];
-    const isLast = conversation.index + 1 === lines.length;
+    const isLast = true; // Step 4: exchange shown whole on one card
     const speaker =
       turn.speaker === 'saiful' ? t('saiful') + ' · ' + t('marketKeeper') : t('mimoThinking');
+    // Step 4: whole exchange on one card; speaker named per line.
+    const panelLines =
+      conversation.index === 0 && lines.length > 1
+        ? lines.map(
+            (entry) =>
+              (entry.speaker === 'saiful' ? t('saiful') : t('speakerMimo')) + ': ' + t(entry.line),
+          )
+        : [speaker, t(turn.line)];
     this.ui.showPanel(
       t('encounter'),
-      [speaker, t(turn.line)],
+      panelLines,
       [
         {
           label: t(
             !isLast ? 'nextLine' : conversation.name === 'greeting' ? 'tryRhythm' : 'returnStreet',
           ),
+          kind: 'advance',
           run: () => this.advanceMarketTalk(),
         },
         ...(!isLast || conversation.name === 'greeting'
-          ? [{ label: t('returnStreet'), run: () => this.leaveMarketTalk() }]
+          ? [{ label: t('returnStreet'), kind: 'choice' as const, run: () => this.leaveMarketTalk() }]
           : []),
       ],
       {
+        kind: 'dialogue',
         speaker: turn.speaker,
         expression: conversation.name === 'success' ? 5 : conversation.index < 2 ? 0 : 1,
       },
@@ -938,7 +973,8 @@ export class KhadokScene extends GameScene {
   private advanceMarketTalk(): void {
     const conversation = this.conversation;
     if (!conversation) return;
-    if (++conversation.index < marketDialogue[conversation.name].length) {
+    // Step 4: exchange shown whole; advance leaves the conversation.
+    if (false) {
       this.showMarketLine();
     } else {
       this.leaveMarketTalk();
@@ -1030,7 +1066,7 @@ export class KhadokScene extends GameScene {
     if (this.mode !== 'playing') return;
     if (this.run.gateOpened) {
       this.ui.say(t(this.run.bellsRung === yardBells.length ? 'yardExit' : 'yardHint'));
-    } else this.ui.say(t(this.run.solvedRhythm ? 'gateHint' : 'streetHint'));
+    } else this.ui.sayKey(this.run.solvedRhythm ? 'gateHint' : 'streetHint');
   }
 
   private showRhythm(): void {
@@ -1042,19 +1078,21 @@ export class KhadokScene extends GameScene {
       (sound) => this.chooseTrailSound(sound),
       () => this.advanceSoundTrail(),
       () => { this.usedUntimed = true; this.saveRhythm(); },
+      (sound) => this.streetAudio.trailSound(sound),
     );
     this.ui.showPanel(
       t('trailTitle'),
-      [t('trailIntro'), t('trailControls')],
+      [th('trailControls')],
       [
         { label: t('returnStreet'), run: () => this.leaveSoundTrail() },
       ],
-      { content: this.trailView.element, portrait: saifulExpressions[1] },
+      { content: this.trailView.element, portrait: saifulExpressions[1], kind: 'task' },
     );
   }
 
   private leaveSoundTrail(): void {
     if (this.mode !== 'rhythm') return;
+    this.trail.beginInput();
     this.saveRhythm();
     this.mode = 'playing';
     input.releaseAll();
@@ -1065,7 +1103,8 @@ export class KhadokScene extends GameScene {
     if (this.mode !== 'rhythm') return;
     if (this.trail.phase === 'ready') this.trail.start();
     else this.trail.next();
-    this.trailView?.refresh();
+    if (this.trail.phase === 'input') this.trailView?.beginListening();
+    else this.trailView?.refresh();
   }
 
   private setSaifulMood(frame: number, hold = 0): void {
@@ -1140,7 +1179,7 @@ export class KhadokScene extends GameScene {
           ? t('yardExit')
           : t('yardObjective', { count: this.run.bellsRung, total: yardBells.length }),
       );
-    } else this.ui.updateObjective(t(this.run.solvedRhythm ? 'echoObjective' : 'streetObjective'));
+    } else this.ui.updateObjectiveKey(this.run.solvedRhythm ? 'echoObjective' : 'streetObjective');
   }
 
   private pauseStreet(): void {
@@ -1331,8 +1370,8 @@ export class KhadokScene extends GameScene {
         t('portalTransition'),
         ...(!durable?[t('saveSessionOnly')]:[]),
       ],
-      [{ label: t('skip'), run: () => this.portalProceed?.() }],
-      { reward: true },
+      [{ label: t('skip'), kind: 'advance', run: () => this.portalProceed?.() }],
+      { reward: true, kind: 'dialogue' },
     );
     if (!settings.reducedFx) this.cameras.main.fadeOut(650, 24, 44, 41);
     void this.enterLobby(settings.reducedFx ? 250 : 1100);

@@ -3,12 +3,13 @@ import { rhythmTap } from './rhythm-driver';
 async function street(page: any) {
   await page.goto('/?renderer=canvas&lang=en');
   await page.getByRole('button', { name: 'New Game', exact: true }).click();
+  await page.getByRole('button', { name: 'Play Chapter 1', exact: true }).click();
   await page.getByRole('button', { name: 'Skip opening' }).click();
   await page.waitForFunction(() =>
     Boolean((window.__DECODIFY__?.scene.getScene('Khadok') as any)?.player?.body.blocked.down),
   );
 }
-test('minimal HUD, four-choice pause and real independent audio/settings persist without resuming', async ({
+test('minimal HUD, six-choice pause (with mute) and real independent audio/settings persist without resuming', async ({
   page,
 }) => {
   await street(page);
@@ -16,7 +17,7 @@ test('minimal HUD, four-choice pause and real independent audio/settings persist
   await expect(page.getByRole('button', { name: 'Hint', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Move right' })).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(6);
   await expect(page.getByRole('slider')).toHaveCount(0);
   const before = await page.evaluate(() => {
     const s = window.__DECODIFY__!.scene.getScene('Khadok') as any;
@@ -107,7 +108,9 @@ test('minimal HUD, four-choice pause and real independent audio/settings persist
     (window.__DECODIFY__!.scene.getScene('Khadok') as any).player.body.reset(2650, 432),
   );
   await expect(page.getByRole('button', { name: 'E Talk to Saiful' })).toBeVisible();
-  await expect(page.locator('.khadok-caption')).toBeHidden();
+  // Step 1 policy: prompt + protected caption may show (2 surfaces max);
+  // the objective chip yields instead of stacking a third surface.
+  await expect(page.locator('.khadok-interface')).toHaveAttribute('data-text-surfaces', /^(1|2)$/);
   await page.keyboard.press('p');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Master mute · On' }).click();
@@ -153,11 +156,10 @@ test('sound trail exits safely, wrong choices preserve progress, and pause/setti
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(() => {const s=window.__DECODIFY__!.scene.getScene('Khadok') as any;if(s.player.x<2650)return false;window.dispatchEvent(new KeyboardEvent('keyup',{code:'ArrowRight'}));return true;});
   await page.keyboard.up('ArrowRight');await page.keyboard.press('e');
-  await page.getByRole('button',{name:'Next line'}).click();
-  await page.getByRole('button',{name:'Try Saiful’s sound trail'}).click();
-  await page.getByRole('button',{name:'Start guided practice'}).click();
+  await page.getByRole('button',{name:'Play Kanamachhi with Saiful'}).click();
+  await page.getByRole('button',{name:'Tie the gamchha — listen'}).click();
   await page.locator('button[data-sound="bell"]').click();
-  await expect(page.locator('.khadok-trail-feedback')).toContainText('Your correct steps are safe');
+  await expect(page.locator('.khadok-trail-feedback')).toContainText('right touches are safe');
   const state=()=>page.evaluate(()=>{const s=window.__DECODIFY__!.scene.getScene('Khadok') as any;return [s.trail.phase,s.trail.practice,s.rhythm.hits,s.rhythm.misses];});
   await page.keyboard.press('p');
   const frozen=await state();
